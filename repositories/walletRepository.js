@@ -28,16 +28,16 @@ class WalletRepository {
    * @returns {Promise<Object>} The created wallet.
    */
   async createWallet(address, publicKey) {
-    if (typeof publicKey !== "string" || publicKey.trim()) {
-      throw new Error("Public key is required");
-    }
+   if (typeof publicKey !== "string" || !publicKey.trim()) {
+  throw new Error("Public key is required");
+}
 
     try {
       const result = await this.databasePool.query(
         `
           INSERT INTO wallets (address, public_key)
           VALUES ($1 ,$2)
-          RETURNING id, address, public_key, created_at,
+          RETURNING id, address, public_key, created_at
         `,
         [address, publicKey],
       );

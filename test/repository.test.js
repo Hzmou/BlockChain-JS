@@ -37,22 +37,30 @@ test(
     const senderAddress = address();
     const recipientAddress = address();
     const blockHash = crypto.randomBytes(32).toString("hex");
+    const publicKey = "test-public-key";
 
     let wallet;
     let block;
     let pendingTransaction;
 
     try {
-      wallet = await walletRepository.createWallet(senderAddress);
+      wallet = await walletRepository.createWallet(senderAddress, publicKey);
 
       assert.equal(wallet.address, senderAddress);
-      assert.equal(
-        (await walletRepository.findWalletByAddress(senderAddress)).address,
-        senderAddress,
+      assert.equal(wallet.publicKey, publicKey);
+
+      const foundWallet =
+        await walletRepository.findWalletByAddress(senderAddress);
+      assert.equal(foundWallet.address, senderAddress);
+      assert.equal(foundWallet.publicKey, publicKey);
+
+      const listedWallet = (await walletRepository.listWallets()).find(
+        (candidate) => candidate.address === senderAddress,
       );
+      assert.equal(listedWallet.publicKey, publicKey);
 
       await assert.rejects(
-        () => walletRepository.createWallet(senderAddress),
+        () => walletRepository.createWallet(senderAddress, publicKey),
         (error) =>
           error.message.includes("Repository operation failed") &&
           error.cause?.code === "23505",
@@ -149,6 +157,8 @@ test(
     }
   },
 );
+
+
 
 test.after(async () => {
   if (databasePool) {
