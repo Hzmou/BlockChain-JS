@@ -11,7 +11,8 @@ function mapWalletRow(row) {
   return {
     id: Number(row.id),
     address: row.address,
-    createdAt: row.created_at,
+    publicKey: row.public_key ?? null,
+    createdAt: row.created_at, 
   };
 }
 
