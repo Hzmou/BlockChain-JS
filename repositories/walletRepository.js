@@ -24,17 +24,22 @@ class WalletRepository {
    * Private keys are intentionally not accepted or stored.
    *
    * @param {string} address - Public wallet address.
+   * @param {string} publicKey - Public key for the wallet.
    * @returns {Promise<Object>} The created wallet.
    */
-  async createWallet(address) {
+  async createWallet(address, publicKey) {
+    if (typeof publicKey !== "string" || !publicKey.trim()) {
+      throw new Error("Public key is required");
+    }
+
     try {
       const result = await this.databasePool.query(
         `
-          INSERT INTO wallets (address)
-          VALUES ($1)
-          RETURNING id, address, created_at
+          INSERT INTO wallets (address, public_key)
+          VALUES ($1 ,$2)
+          RETURNING id, address, public_key, created_at
         `,
-        [address],
+        [address, publicKey],
       );
 
       return mapWalletRow(result.rows[0]);
@@ -53,7 +58,7 @@ class WalletRepository {
     try {
       const result = await this.databasePool.query(
         `
-          SELECT id, address, created_at
+          SELECT id, address,public_key,created_at
           FROM wallets
           WHERE address = $1
         `,
@@ -75,7 +80,7 @@ class WalletRepository {
   async listWallets() {
     try {
       const result = await this.databasePool.query(
-        `SELECT id, address, created_at
+        `SELECT id, address, public_key, created_at
         FROM wallets
         ORDER BY id ASC`,
       );
@@ -86,7 +91,6 @@ class WalletRepository {
     }
   }
 }
-
 
 module.exports = WalletRepository;
 module.exports.WalletRepository = WalletRepository;
