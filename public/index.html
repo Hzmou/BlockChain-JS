@@ -33,12 +33,19 @@
 
         <button id="create-wallet-button" type="button">Create Wallet</button>
 
+        <div class="wallet-selector">
+          <label for="active-wallet-select">Active wallet</label>
+          <select id="active-wallet-select" disabled>
+            <option value="">No registered wallets</option>
+          </select>
+        </div>
+
         <p id="wallet-status" role="status" aria-live="polite">
           No wallet has been created.
         </p>
 
         <p>
-          Wallet address:
+          Active wallet address:
           <output id="created-wallet-address">Not available</output>
         </p>
       </section>
@@ -127,8 +134,9 @@
             name="minerAddress"
             type="text"
             aria-describedby="miner-address-help"
-            placeholder="Enter a 64-character wallet address"
+            placeholder="Select a wallet to set the miner address"
             autocomplete="off"
+            readonly
           />
 
           <button id="mine-button" type="submit">Mine block</button>

@@ -44,10 +44,26 @@ form {
 }
 
 input,
-button {
+button,
+select {
   min-height: 2.5rem;
   padding: 0.5rem 0.75rem;
   font: inherit;
+}
+
+select {
+  width: 100%;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.wallet-selector {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 48rem;
+  margin-block: 1rem;
 }
 
 button {
@@ -65,9 +81,23 @@ button:disabled {
 }
 
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible {
   outline: 3px solid #f0a202;
   outline-offset: 2px;
+}
+
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+input[readonly] {
+  background: var(--background);
+}
+
+output {
+  overflow-wrap: anywhere;
 }
 
 #blockchain,
