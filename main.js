@@ -1,7 +1,7 @@
 // Import the readline module to handle user input from the command line.
 const readLine = require("readline");
 const Blockchain = require("./blockchain/blockchain");
-const Wallet = require("./blockchain/wallet");
+const Wallet = require("./blockchain/Wallet");
 const BlockchainService = require("./services/blockchainService");
 
 // create an instance of the blockchain class, we'll call it myCoin.

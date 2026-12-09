@@ -3,8 +3,8 @@
 adding new blocks, and validating the integrity of the blockchain. */
 
 const Block = require("./block");
-const Transaction = require("./Transaction");
-const Wallet = require("./wallet");
+const Transaction = require("./transaction");
+const Wallet = require("./Wallet");
 
 
 class Blockchain {

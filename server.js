@@ -9,7 +9,7 @@ const path = require("node:path");
 const Blockchain = require("./blockchain/blockchain");
 const BlockchainService = require("./services/blockchainService");
 const { createPublicKey } = require("node:crypto");
-const Wallet = require("./blockchain/wallet");
+const Wallet = require("./blockchain/Wallet");
 const WalletRepository = require("./repositories/walletRepository");
 const {
   createDatabasePool,

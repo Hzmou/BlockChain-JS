@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const Blockchain = require("../blockchain/blockchain");
-const Wallet = require("../blockchain/wallet");
+const Wallet = require("../blockchain/Wallet");
 const BlockchainService = require("../services/blockchainService");
 
 function createHarness(initialRows = []) {

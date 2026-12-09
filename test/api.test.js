@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { once } = require("node:events");
 
 const Blockchain = require("../blockchain/blockchain");
-const Wallet = require("../blockchain/wallet");
+const Wallet = require("../blockchain/Wallet");
 const BlockchainService = require("../services/blockchainService");
 const { createApp } = require("../server");
 const {

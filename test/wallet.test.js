@@ -1,8 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const Wallet = require("../blockchain/wallet");
+const Wallet = require("../blockchain/Wallet");
 const Blockchain = require("../blockchain/blockchain");
-const Transaction = require("../blockchain/Transaction");
+const Transaction = require("../blockchain/transaction");
 
 function createFundedBlockchain() {
   const blockchain = new Blockchain();
