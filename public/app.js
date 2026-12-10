@@ -33,6 +33,7 @@ const elements = {
   walletAddress: document.querySelector("#wallet-address"),
   balance: document.querySelector("#balance"),
   actionStatus: document.querySelector("#action-status"),
+  senderWalletSelect: document.querySelector("#sender-wallet-select"),
 
   pendingCount: document.querySelector("#pending-count"),
   pendingTransactions: document.querySelector("#pending-transactions"),
@@ -332,6 +333,10 @@ elements.activeWalletSelect.addEventListener("change", () => {
   selectActiveWallet(elements.activeWalletSelect.value);
 });
 
+elements.senderWalletSelect.addEventListener("change", () => {
+  selectActiveWallet(elements.senderWalletSelect.value);
+});
+
 renderWalletSelector();
 
 /**
@@ -360,15 +365,16 @@ async function submitTransaction(transaction) {
 async function handleTransactionSubmit(event) {
   event.preventDefault();
 
-  const browserWallet = getActiveWallet();
+  const senderAddress = elements.senderWalletSelect.value;
+  const browserWallet = sessionWallets.get(senderAddress);
 
   if (!browserWallet) {
-    showStatus(
-      "Create and register a wallet before submitting or sending a transaction.",
-      "error",
-    );
+    const message = "Select a registered wallet before sending.";
+    elements.transactionStatus.textContent = message;
+    showStatus(message, "error");
     return;
   }
+
   const toAddress = elements.recipientAddress.value.trim();
   const amount = Number(elements.transactionAmount.value);
 
@@ -402,12 +408,15 @@ async function handleTransactionSubmit(event) {
 
     elements.recipientAddress.value = "";
     elements.transactionAmount.value = "";
+    elements.walletAddress.value = senderAddress;
 
     await refreshData();
   } catch (error) {
-    const message = error.message || "Failed to submit transaction.";
-    elements.transactionStatus.textContent = message;
-    showStatus(message, "error");
+    const message = error.message == "Insufficient balance for transaction."
+      ? "Insufficient balance in the selected sender wallet."
+      : error.message || "Failed to submit transaction.";
+      elements.transactionStatus.textContent = message;
+      showStatus(message, "error");
   } finally {
     elements.transactionSubmitButton.disabled = false;
     elements.transactionSubmitButton.textContent = "Submit transaction";
@@ -469,6 +478,7 @@ async function handleMiningSubmit(event) {
     elements.miningStatus.textContent =
       response.message || "Block mined successfully.";
     showStatus("Block mined successfully.", "success");
+    elements.walletAddress.value = minerAddress;
     await refreshData();
   } catch (error) {
     const message = error.message || "Failed to mine block.";
@@ -482,32 +492,33 @@ async function handleMiningSubmit(event) {
 elements.miningForm.addEventListener("submit", handleMiningSubmit);
 
 /**
- * Helper function to render wallet selector dropdown and
- * manage active wallet selection.
+ * Populate both wallet selectors from the wallets held in this browser session.
  */
-
 function renderWalletSelector() {
-  const selector = elements.activeWalletSelect;
-  selector.replaceChildren();
+  const selectors = [elements.activeWalletSelect, elements.senderWalletSelect];
 
-  if (sessionWallets.size === 0) {
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = "No wallets available";
-    selector.append(option);
-    selector.disabled = true;
-    return;
+  for (const selector of selectors) {
+    selector.replaceChildren();
+
+    if (sessionWallets.size === 0) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "No wallets available";
+      selector.append(option);
+      selector.disabled = true;
+      continue;
+    }
+
+    for (const address of sessionWallets.keys()) {
+      const option = document.createElement("option");
+      option.value = address;
+      option.textContent = address;
+      selector.append(option);
+    }
+
+    selector.value = activeWalletAddress ?? "";
+    selector.disabled = false;
   }
-
-  for (const address of sessionWallets.keys()) {
-    const option = document.createElement("option");
-    option.value = address;
-    option.textContent = address;
-    selector.append(option);
-  }
-
-  selector.value = activeWalletAddress ?? "";
-  selector.disabled = false;
 }
 
 function getActiveWallet() {

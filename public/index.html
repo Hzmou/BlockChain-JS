@@ -102,7 +102,9 @@
 
         <div id="blockchain" aria-live="polite">
           <table>
-            <caption>Recent blockchain blocks</caption>
+            <caption>
+              Recent blockchain blocks
+            </caption>
             <thead>
               <tr>
                 <th scope="col">Index</th>
@@ -150,6 +152,11 @@
       <section class="panel" aria-labelledby="transaction-heading">
         <h2 id="transaction-heading">Send Transaction</h2>
 
+        <label for="#sender-wallet-select">Sender Wallet</label>
+        <select id="sender-wallet-select" disabled>
+          <option value="">Create an register a wallet first</option>
+        </select>
+
         <form id="transaction-form">
           <label for="recipient-address">Recipient address</label>
 
@@ -166,9 +173,7 @@
           />
 
           <label for="transaction-amount">Amount</label>
-          <p id="transaction-amount-help">
-            Enter an amount greater than zero.
-          </p>
+          <p id="transaction-amount-help">Enter an amount greater than zero.</p>
           <input
             id="transaction-amount"
             name="amount"
