@@ -10,7 +10,7 @@ const {
   verify,
 } = require("node:crypto");
 
-const Transaction = require("./Transaction");
+const Transaction = require("./transaction");
 
 class Wallet {
   // generate a unique key pair for the wallet and assign an address.

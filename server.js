@@ -8,6 +8,9 @@ const express = require("express");
 const path = require("node:path");
 const Blockchain = require("./blockchain/blockchain");
 const BlockchainService = require("./services/blockchainService");
+const { createPublicKey } = require("node:crypto");
+const Wallet = require("./blockchain/Wallet");
+const WalletRepository = require("./repositories/walletRepository");
 const {
   createDatabasePool,
   closeDatabaseConnection,
@@ -21,7 +24,7 @@ const {
   loadPersistedBlockchain,
 } = require("./services/persistentBlockchainLoader");
 
-function createApp(service) {
+function createApp(service, { walletRepository = null } = {}) {
   if (!service) {
     throw new Error("A blockchain service is required.");
   }
@@ -72,7 +75,7 @@ function createApp(service) {
     };
   }
 
-  // API route to submit a new transaction to the blockchain.
+  // API route to retrieve the current blockchain.
   app.get(
     "/api/chain",
     withApiErrors((request, response) => {
@@ -88,7 +91,7 @@ function createApp(service) {
     }),
   );
 
-  /* API route to check the balance of a specific address in the blockchain.*/
+  // API route to check the balance of a specific address in the blockchain.
   app.get(
     "/api/balances/:address",
     withApiErrors((request, response) => {
@@ -152,24 +155,92 @@ function createApp(service) {
   );
 
   // API route to mine a new block and add it to the blockchain.
- app.post(
-  "/api/mining",
-  withApiErrors(async (request, response) => {
-    const minerAddress = request.body?.minerAddress;
+  app.post(
+    "/api/mining",
+    withApiErrors(async (request, response) => {
+      const minerAddress = request.body?.minerAddress;
 
-    if (!isValidAddress(minerAddress)) {
-      throw apiError("A valid miner address is required.", 400);
-    }
+      if (!isValidAddress(minerAddress)) {
+        throw apiError("A valid miner address is required.", 400);
+      }
 
-    const block = await service.mineBlock(minerAddress);
+      const block = await service.mineBlock(minerAddress);
 
-    response.status(201).json({
-      message: "Block mined successfully.",
-      block,
-    });
-  }),
-);
+      response.status(201).json({
+        message: "Block mined successfully.",
+        block,
+      });
+    }),
+  );
 
+  // Register a wallet's public address and key without handling its private key.
+
+  app.post(
+    "/api/wallets",
+    withApiErrors(async (request, response) => {
+      if (!walletRepository) {
+        throw apiError("Wallet registration is not available currently.", 503);
+      }
+
+      const body = request.body;
+
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        throw apiError("A valid wallet object is required.", 400);
+      }
+
+      const { address, publicKey } = body;
+
+      if (!isValidAddress(address)) {
+        throw apiError("A valid wallet address is required.", 400);
+      }
+
+      if (typeof publicKey !== "string" || !publicKey.trim()) {
+        throw apiError("A valid public key is required.", 400);
+      }
+
+      let parsedPublicKey;
+
+      try {
+        parsedPublicKey = createPublicKey(publicKey);
+      } catch (error) {
+        throw apiError("Invalid public key format.", 400);
+      }
+
+      if (
+        parsedPublicKey.asymmetricKeyType !== "ec" ||
+        parsedPublicKey.asymmetricKeyDetails?.namedCurve !== "secp256k1"
+      ) {
+        throw apiError(
+          "Public key must be an EC key using the secp256k1 curve.",
+          400,
+        );
+      }
+
+      if (Wallet.addressFromPublicKey(publicKey) !== address) {
+        throw apiError("Wallet address does not match the public key.", 400);
+      }
+
+      let storedWallet;
+
+      try {
+        storedWallet = await walletRepository.createWallet(address, publicKey);
+      } catch (error) {
+        if (error.cause?.code === "23505") {
+          throw apiError("Wallet address is already registered.", 409);
+        }
+
+        throw error;
+      }
+
+      response.status(201).json({
+        message: "Wallet registered successfully.",
+        wallet: {
+          address: storedWallet.address,
+          publicKey: storedWallet.publicKey,
+        },
+      });
+    }),
+  );
   // API route to get the list of pending transactions in the blockchain.
   app.get(
     "/api/transactions/pending",
@@ -239,6 +310,8 @@ async function startServer() {
 
     const transactionRepository = new TransactionRepository(databasePool);
 
+    const walletRepository = new WalletRepository(databasePool);
+
     const blockchain = await loadPersistedBlockchain(
       blockRepository,
       transactionRepository,
@@ -250,7 +323,7 @@ async function startServer() {
       transactionRepository,
     });
 
-    const app = createApp(blockchainService);
+    const app = createApp(blockchainService, { walletRepository });
 
     app.listen(port, () => {
       console.log(`Blockchain API listening on port ${port}`);

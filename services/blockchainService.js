@@ -1,8 +1,8 @@
 /* Service for blockchain operations and persistent transaction submission. */
 
-const Wallet = require("../blockchain/wallet");
+const Wallet = require("../blockchain/Wallet");
 const Block = require("../blockchain/block");
-const Transaction = require("../blockchain/Transaction");
+const Transaction = require("../blockchain/transaction");
 
 /**
  * Return the public transaction fields used in API responses.

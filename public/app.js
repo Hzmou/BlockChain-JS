@@ -12,24 +12,32 @@
 import {
   createBrowserWallet,
   createSignedTransaction,
-} from "./browser-wallet.js";
+} from "./browser-wallet.mjs";
 
-// The wallet remains in browser memory and is never rendered or sent to the API.
-let browserWallet = null;
+import {
+  createWalletSession,
+  walletRegistrationPayload,
+} from "./wallet-session.mjs";
+
+// Wallet objects, including private keys, exist only in this page's memory.
+// Private keys are never persisted or sent to the server.
+
+const walletSession = createWalletSession();
 
 // Cache the HTML elements that the client will update.
 const elements = {
   createWalletButton: document.querySelector("#create-wallet-button"),
   walletStatus: document.querySelector("#wallet-status"),
+  activeWalletSelect: document.querySelector("#active-wallet-select"),
   createdWalletAddress: document.querySelector("#created-wallet-address"),
   apiStatus: document.querySelector("#api-status"),
   chainValidity: document.querySelector("#chain-validity"),
   refreshButton: document.querySelector("#refresh-button"),
-
   balanceForm: document.querySelector("#balance-form"),
   walletAddress: document.querySelector("#wallet-address"),
   balance: document.querySelector("#balance"),
   actionStatus: document.querySelector("#action-status"),
+  senderWalletSelect: document.querySelector("#sender-wallet-select"),
 
   pendingCount: document.querySelector("#pending-count"),
   pendingTransactions: document.querySelector("#pending-transactions"),
@@ -287,44 +295,50 @@ async function handleBalanceSubmit(event) {
 elements.balanceForm.addEventListener("submit", handleBalanceSubmit);
 
 /**
- * Create a browser wallet and display only its public key.
- * The private key remains in the module-scoped browserWallet variable.
- * It is never rendered, logged, persisted, or sent to the API.
+ * Create a browser wallet and add it to the session only after API registration.
  */
+async function handleCreateWallet() {
+  let candidateWallet = null;
+  elements.createWalletButton.disabled = true;
 
-function handleCreateWallet() {
   try {
-    browserWallet = createBrowserWallet();
-    elements.createdWalletAddress.textContent = browserWallet.address;
-    elements.walletAddress.value = browserWallet.address;
-    elements.walletAddress.readOnly = true;
+    candidateWallet = createBrowserWallet();
+    await requestJson("/api/wallets", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(walletRegistrationPayload(candidateWallet)),
+    });
 
+    walletSession.add(candidateWallet);
+    const registeredWallet = candidateWallet.address;
+    candidateWallet = null;
+
+    selectActiveWallet(registeredWallet);
+    elements.walletStatus.textContent = "New wallet created and registered.";
+  } catch (error) {
+    candidateWallet?.privateKey.fill(0);
     elements.walletStatus.textContent =
-      "Wallet created in browser memory. The private key is not displayed for security reasons.";
-
-    elements.transactionSubmitButton.disabled = false;
-    elements.transactionStatus.textContent =
-      "Wallet ready. Enter a recipient and amount.";
-
-    showStatus("Browser wallet created.", "success");
-
-    elements.minerAddress.value = browserWallet.address;
-    elements.minerAddress.readOnly = true;
-  } catch {
-    browserWallet = null;
-    elements.createdWalletAddress.textContent = "Not available";
-    elements.walletAddress.value = "";
-    elements.walletAddress.readOnly = false;
-    elements.transactionSubmitButton.disabled = true;
-
-    elements.walletStatus.textContent = "Failed to create browser wallet.";
-
-    showStatus("Failed to create browser wallet.", "error");
-    elements.minerAddress.value = "";
-    elements.minerAddress.readOnly = false;
+      `Wallet registration failed; it was not added to this session. ` +
+      `${error.message} Select Create Wallet to try again.`;
+    showStatus("Wallet registration failed.", "error");
+  } finally {
+    elements.createWalletButton.disabled = false;
   }
 }
+
 elements.createWalletButton.addEventListener("click", handleCreateWallet);
+
+elements.activeWalletSelect.addEventListener("change", () => {
+  selectActiveWallet(elements.activeWalletSelect.value);
+});
+
+elements.senderWalletSelect.addEventListener("change", () => {
+  selectActiveWallet(elements.senderWalletSelect.value);
+});
+
+renderWalletSelector();
 
 /**
  * Submit a signed transaction to the blockchain API.
@@ -352,11 +366,13 @@ async function submitTransaction(transaction) {
 async function handleTransactionSubmit(event) {
   event.preventDefault();
 
+  const senderAddress = elements.senderWalletSelect.value;
+  const browserWallet = walletSession.get(senderAddress);
+
   if (!browserWallet) {
-    showStatus(
-      "Create a browser wallet before sending a transaction.",
-      "error",
-    );
+    const message = "Select a registered wallet before sending.";
+    elements.transactionStatus.textContent = message;
+    showStatus(message, "error");
     return;
   }
 
@@ -393,10 +409,14 @@ async function handleTransactionSubmit(event) {
 
     elements.recipientAddress.value = "";
     elements.transactionAmount.value = "";
+    elements.walletAddress.value = senderAddress;
 
     await refreshData();
   } catch (error) {
-    const message = error.message || "Failed to submit transaction.";
+    const message =
+      error.message == "Insufficient balance for transaction."
+        ? "Insufficient balance in the selected sender wallet."
+        : error.message || "Failed to submit transaction.";
     elements.transactionStatus.textContent = message;
     showStatus(message, "error");
   } finally {
@@ -434,14 +454,14 @@ async function mineBlock(minerAddress) {
 async function handleMiningSubmit(event) {
   event.preventDefault();
 
-  if (!browserWallet) {
-    const message = "Create a browser wallet before mining a block.";
+  const minerAddress = walletSession.activeAddress;
+
+  if (!minerAddress || !walletSession.get(minerAddress)) {
+    const message = "Create and register a wallet before mining a block.";
     elements.miningStatus.textContent = message;
     showStatus(message, "error");
     return;
   }
-
-  const minerAddress = elements.minerAddress.value.trim();
 
   if (!addressPattern.test(minerAddress)) {
     const message = "Enter a valid 64-character miner address.";
@@ -460,6 +480,7 @@ async function handleMiningSubmit(event) {
     elements.miningStatus.textContent =
       response.message || "Block mined successfully.";
     showStatus("Block mined successfully.", "success");
+    elements.walletAddress.value = minerAddress;
     await refreshData();
   } catch (error) {
     const message = error.message || "Failed to mine block.";
@@ -470,12 +491,62 @@ async function handleMiningSubmit(event) {
     elements.miningSubmitButton.textContent = "Mine block";
   }
 }
-
-
-
-
-
 elements.miningForm.addEventListener("submit", handleMiningSubmit);
+
+/**
+ * Populate both wallet selectors from the wallets held in this browser session.
+ */
+function renderWalletSelector() {
+  const selectors = [elements.activeWalletSelect, elements.senderWalletSelect];
+
+  for (const selector of selectors) {
+    selector.replaceChildren();
+
+    const addresses = walletSession.addresses();
+
+    if (addresses.length === 0) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "No wallets available";
+      selector.append(option);
+      selector.disabled = true;
+      continue;
+    }
+
+    for (const address of addresses) {
+      const option = document.createElement("option");
+      option.value = address;
+      option.textContent = address;
+      selector.append(option);
+    }
+
+    selector.value = walletSession.activeAddress ?? "";
+    selector.disabled = false;
+  }
+}
+
+function getActiveWallet() {
+  return walletSession.activeWallet;
+}
+
+function selectActiveWallet(address) {
+  const wallet = walletSession.get(address);
+  if (!wallet || !walletSession.select(address)) {
+    return;
+  }
+
+  renderWalletSelector();
+
+  elements.createdWalletAddress.textContent = address;
+  elements.walletAddress.value = address;
+  elements.balance.textContent = "--";
+  elements.minerAddress.value = address;
+  elements.transactionSubmitButton.disabled = false;
+  elements.walletStatus.textContent = "Registered wallet selected.";
+
+  showStatus("Active wallet selected.", "success");
+  void refreshData();
+}
 
 // Load the dashboard data when the page first opens.
 refreshData();

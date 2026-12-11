@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const Blockchain = require('../blockchain/blockchain');
-const Wallet = require('../blockchain/wallet');
+const Blockchain = require("../blockchain/blockchain");
+const Wallet = require("../blockchain/Wallet");
 
 test('mints a valid block with a normal transaction and reward transaction', () => {
   const blockchain = new Blockchain();
@@ -25,7 +25,6 @@ test('mints a valid block with a normal transaction and reward transaction', () 
 test('accepts reward transactions when validating the chain', () => {
   const blockchain = new Blockchain();
   const miner = new Wallet();
-
   blockchain.minePendingTransactions(miner.address);
 
   assert.equal(blockchain.getLatestBlock().transactions.length, 1);
