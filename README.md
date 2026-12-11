@@ -349,6 +349,7 @@ Additional project plans are available in the `Documentation` directory:
 - `Documentation/DATABASE_INTEGRATION_PLAN.md`
 - `Documentation/WEB_UI_PLAN.md`
 - `Documentation/WALLET_MANAGEMENT_PLAN.md`
+- `Documentation/WALLET_RECOVERY_PLAN.md`
 - `Documentation/pending-work.md`
 
 These documents describe the implementation plans, completed milestones, and
