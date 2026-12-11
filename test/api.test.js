@@ -127,8 +127,73 @@ test("accepts a browser-signed transaction through the API", async () => {
   });
 });
 
+test("submits a transaction signed by the selected session sender", async () => {
+  const [{ createWalletSession }, browserWallet] = await Promise.all([
+    import("../public/wallet-session.mjs"),
+    import("../public/browser-wallet.mjs"),
+  ]);
+  const session = createWalletSession();
+  const selectedSender = browserWallet.createBrowserWallet();
+  const otherSender = browserWallet.createBrowserWallet();
+  const recipient = browserWallet.createBrowserWallet();
+
+  session.add(selectedSender);
+  session.add(otherSender);
+  session.select(selectedSender.address);
+
+  await withApi(async ({ baseUrl, service }) => {
+    service.mineBlock(selectedSender.address);
+    const transaction = browserWallet.createSignedTransaction(
+      session.activeWallet,
+      recipient.address,
+      10,
+    );
+
+    const response = await fetch(`${baseUrl}/api/transactions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(transaction),
+    });
+    const body = await readJson(response);
+
+    assert.equal(response.status, 201);
+    assert.equal(transaction.fromAddress, selectedSender.address);
+    assert.notEqual(transaction.fromAddress, otherSender.address);
+    assert.equal(Wallet.verifyTransaction(body.transaction), true);
+
+    const pendingResponse = await fetch(
+      `${baseUrl}/api/transactions/pending`,
+    );
+    assert.deepEqual(await readJson(pendingResponse), {
+      pendingTransactions: [transaction],
+    });
+  });
+});
+
+test("rejects a transaction signed by a different wallet key", async () => {
+  await withApi(async ({ baseUrl, service }) => {
+    const sender = new Wallet();
+    const differentWallet = new Wallet();
+    const recipient = new Wallet();
+    service.mineBlock(sender.address);
+
+    const transaction = sender.createTransaction(recipient.address, 10);
+    transaction.publicKey = differentWallet.publicKey;
+
+    const response = await fetch(`${baseUrl}/api/transactions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(transaction),
+    });
+
+    assert.equal(response.status, 400);
+    assert.equal(service.getPendingTransactions().length, 0);
+  });
+});
+
 test("persists a registered public wallet through the wallet repository", async () => {
   const wallet = new Wallet();
+  const privateKeyMarker = "private-key-must-never-be-stored";
   const repositoryCalls = [];
   const walletRepository = {
     async createWallet(...args) {
@@ -146,6 +211,7 @@ test("persists a registered public wallet through the wallet repository", async 
         body: JSON.stringify({
           address: wallet.address,
           publicKey: wallet.publicKey,
+          privateKey: privateKeyMarker,
         }),
       });
       const body = await readJson(response);
@@ -159,6 +225,43 @@ test("persists a registered public wallet through the wallet repository", async 
         publicKey: wallet.publicKey,
       });
       assert.equal(Object.hasOwn(body.wallet, "privateKey"), false);
+      assert.equal(JSON.stringify(body).includes(privateKeyMarker), false);
+    },
+    { walletRepository },
+  );
+});
+
+test("rejects malformed or mismatched wallet registration without persisting", async () => {
+  const wallet = new Wallet();
+  let repositoryCalls = 0;
+  const walletRepository = {
+    async createWallet() {
+      repositoryCalls += 1;
+    },
+  };
+  const invalidWallets = [
+    null,
+    {},
+    [],
+    { address: "invalid-address", publicKey: wallet.publicKey },
+    { address: wallet.address, publicKey: "not a PEM public key" },
+    { address: "0".repeat(64), publicKey: wallet.publicKey },
+  ];
+
+  await withApi(
+    async ({ baseUrl }) => {
+      for (const invalidWallet of invalidWallets) {
+        const response = await fetch(`${baseUrl}/api/wallets`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(invalidWallet),
+        });
+
+        assert.equal(response.status, 400);
+        assert.equal(typeof (await readJson(response)).error, "string");
+      }
+
+      assert.equal(repositoryCalls, 0);
     },
     { walletRepository },
   );

@@ -10,7 +10,7 @@
     "build:client": "vite build",
     "db:check": "node scripts/check-database.js",
     "start": "npm run build:client && node server.js",
-    "test": "node --test",
+    "test": "node --test --test-concurrency=1",
     "db:migrate": "node database/migrations/migrate.js"
 
   },

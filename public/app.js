@@ -12,13 +12,17 @@
 import {
   createBrowserWallet,
   createSignedTransaction,
-} from "./browser-wallet.js";
+} from "./browser-wallet.mjs";
+
+import {
+  createWalletSession,
+  walletRegistrationPayload,
+} from "./wallet-session.mjs";
 
 // Wallet objects, including private keys, exist only in this page's memory.
 // Private keys are never persisted or sent to the server.
 
-const sessionWallets = new Map();
-let activeWalletAddress = null;
+const walletSession = createWalletSession();
 
 // Cache the HTML elements that the client will update.
 const elements = {
@@ -304,13 +308,10 @@ async function handleCreateWallet() {
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        address: candidateWallet.address,
-        publicKey: candidateWallet.publicKey,
-      }),
+      body: JSON.stringify(walletRegistrationPayload(candidateWallet)),
     });
 
-    sessionWallets.set(candidateWallet.address, candidateWallet);
+    walletSession.add(candidateWallet);
     const registeredWallet = candidateWallet.address;
     candidateWallet = null;
 
@@ -366,7 +367,7 @@ async function handleTransactionSubmit(event) {
   event.preventDefault();
 
   const senderAddress = elements.senderWalletSelect.value;
-  const browserWallet = sessionWallets.get(senderAddress);
+  const browserWallet = walletSession.get(senderAddress);
 
   if (!browserWallet) {
     const message = "Select a registered wallet before sending.";
@@ -412,11 +413,12 @@ async function handleTransactionSubmit(event) {
 
     await refreshData();
   } catch (error) {
-    const message = error.message == "Insufficient balance for transaction."
-      ? "Insufficient balance in the selected sender wallet."
-      : error.message || "Failed to submit transaction.";
-      elements.transactionStatus.textContent = message;
-      showStatus(message, "error");
+    const message =
+      error.message == "Insufficient balance for transaction."
+        ? "Insufficient balance in the selected sender wallet."
+        : error.message || "Failed to submit transaction.";
+    elements.transactionStatus.textContent = message;
+    showStatus(message, "error");
   } finally {
     elements.transactionSubmitButton.disabled = false;
     elements.transactionSubmitButton.textContent = "Submit transaction";
@@ -452,9 +454,9 @@ async function mineBlock(minerAddress) {
 async function handleMiningSubmit(event) {
   event.preventDefault();
 
-  const minerAddress = activeWalletAddress;
+  const minerAddress = walletSession.activeAddress;
 
-  if (!minerAddress || !sessionWallets.has(minerAddress)) {
+  if (!minerAddress || !walletSession.get(minerAddress)) {
     const message = "Create and register a wallet before mining a block.";
     elements.miningStatus.textContent = message;
     showStatus(message, "error");
@@ -500,7 +502,9 @@ function renderWalletSelector() {
   for (const selector of selectors) {
     selector.replaceChildren();
 
-    if (sessionWallets.size === 0) {
+    const addresses = walletSession.addresses();
+
+    if (addresses.length === 0) {
       const option = document.createElement("option");
       option.value = "";
       option.textContent = "No wallets available";
@@ -509,29 +513,28 @@ function renderWalletSelector() {
       continue;
     }
 
-    for (const address of sessionWallets.keys()) {
+    for (const address of addresses) {
       const option = document.createElement("option");
       option.value = address;
       option.textContent = address;
       selector.append(option);
     }
 
-    selector.value = activeWalletAddress ?? "";
+    selector.value = walletSession.activeAddress ?? "";
     selector.disabled = false;
   }
 }
 
 function getActiveWallet() {
-  return activeWalletAddress ? sessionWallets.get(activeWalletAddress) : null;
+  return walletSession.activeWallet;
 }
 
 function selectActiveWallet(address) {
-  const wallet = sessionWallets.get(address);
-  if (!wallet) {
+  const wallet = walletSession.get(address);
+  if (!wallet || !walletSession.select(address)) {
     return;
   }
 
-  activeWalletAddress = address;
   renderWalletSelector();
 
   elements.createdWalletAddress.textContent = address;

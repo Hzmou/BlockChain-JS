@@ -7,6 +7,7 @@ const { Pool } = require("pg");
 const { createApp } = require("../server");
 const BlockRepository = require("../repositories/blockRepository");
 const TransactionRepository = require("../repositories/transactionRepository");
+const WalletRepository = require("../repositories/walletRepository");
 const BlockchainService = require("../services/blockchainService");
 const {
   loadPersistedBlockchain,
@@ -39,6 +40,7 @@ test(
     const databasePool = new Pool({ connectionString: testDatabaseUrl });
     const blockRepository = new BlockRepository(databasePool);
     const transactionRepository = new TransactionRepository(databasePool);
+    const walletRepository = new WalletRepository(databasePool);
     const addresses = [];
     let server;
     let databaseReadyForTest = false;
@@ -70,7 +72,7 @@ test(
         transactionRepository,
       });
 
-      server = createApp(service).listen(0);
+      server = createApp(service, { walletRepository }).listen(0);
       await once(server, "listening");
       const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
@@ -90,6 +92,55 @@ test(
         25,
       );
       addresses.push(transaction.fromAddress, recipientAddress);
+
+      const privateKeyMarker = "private-key-must-never-be-stored";
+      const walletRegistrationResponse = await fetch(
+        `${baseUrl}/api/wallets`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            address: transaction.fromAddress,
+            publicKey: transaction.publicKey,
+            privateKey: privateKeyMarker,
+          }),
+        },
+      );
+      const walletRegistrationBody = await walletRegistrationResponse.json();
+      assert.equal(walletRegistrationResponse.status, 201);
+      assert.deepEqual(walletRegistrationBody.wallet, {
+        address: transaction.fromAddress,
+        publicKey: transaction.publicKey,
+      });
+      assert.equal(
+        JSON.stringify(walletRegistrationBody).includes(privateKeyMarker),
+        false,
+      );
+
+      const persistedWallet = await walletRepository.findWalletByAddress(
+        transaction.fromAddress,
+      );
+      assert.equal(persistedWallet.address, transaction.fromAddress);
+      assert.equal(persistedWallet.publicKey, transaction.publicKey);
+
+      const persistedWalletRow = await databasePool.query(
+        "SELECT to_jsonb(wallets) AS wallet FROM wallets WHERE address = $1",
+        [transaction.fromAddress],
+      );
+      assert.equal(
+        JSON.stringify(persistedWalletRow.rows[0].wallet).includes(
+          privateKeyMarker,
+        ),
+        false,
+      );
+
+      const privateKeyColumns = await databasePool.query(`
+        SELECT table_name, column_name
+        FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND column_name ILIKE '%private%key%'
+      `);
+      assert.deepEqual(privateKeyColumns.rows, []);
 
       const initialBalanceResponse = await fetch(
         `${baseUrl}/api/balances/${transaction.fromAddress}`,
@@ -201,6 +252,10 @@ test(
           );
           await databasePool.query(
             "DELETE FROM blocks WHERE block_index > 0",
+          );
+          await databasePool.query(
+            "DELETE FROM wallets WHERE address = ANY($1::VARCHAR[])",
+            [addresses],
           );
         }
       } finally {

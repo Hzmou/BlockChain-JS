@@ -1,17 +1,30 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
+require("dotenv").config();
 
-const {
-  closeDatabaseConnection,
-  createDatabasePool,
-} = require("../config/database");
+const { Pool } = require("pg");
 const BlockRepository = require("../repositories/blockRepository");
 const TransactionRepository = require("../repositories/transactionRepository");
 const WalletRepository = require("../repositories/walletRepository");
+const Wallet = require("../blockchain/Wallet");
 
-const databasePool = process.env.DATABASE_URL
-  ? createDatabasePool()
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+if (testDatabaseUrl && process.env.DATABASE_URL) {
+  const testDatabase = new URL(testDatabaseUrl);
+  const applicationDatabase = new URL(process.env.DATABASE_URL);
+
+  if (
+    testDatabase.host === applicationDatabase.host &&
+    testDatabase.pathname === applicationDatabase.pathname
+  ) {
+    throw new Error("TEST_DATABASE_URL must point to a separate test database.");
+  }
+}
+
+const databasePool = testDatabaseUrl
+  ? new Pool({ connectionString: testDatabaseUrl })
   : null;
 
 const walletRepository = databasePool
@@ -32,12 +45,17 @@ function address() {
 
 test(
   "repositories create and read wallets, blocks, and transactions",
-  { skip: !databasePool },
+  {
+    skip:
+      !databasePool &&
+      "Set TEST_DATABASE_URL to use a dedicated migrated test database.",
+  },
   async () => {
-    const senderAddress = address();
+    const senderWallet = new Wallet();
+    const senderAddress = senderWallet.address;
     const recipientAddress = address();
     const blockHash = crypto.randomBytes(32).toString("hex");
-    const publicKey = "test-public-key";
+    const publicKey = senderWallet.publicKey;
 
     let wallet;
     let block;
@@ -58,6 +76,11 @@ test(
         (candidate) => candidate.address === senderAddress,
       );
       assert.equal(listedWallet.publicKey, publicKey);
+
+      await assert.rejects(
+        () => walletRepository.createWallet("invalid-address", publicKey),
+        (error) => error.cause?.code === "23514",
+      );
 
       await assert.rejects(
         () => walletRepository.createWallet(senderAddress, publicKey),
@@ -98,7 +121,7 @@ test(
           fromAddress: senderAddress,
           toAddress: recipientAddress,
           amount: 25,
-          publicKey: "test-public-key",
+          publicKey,
           signature: "test-signature",
         });
 
@@ -162,7 +185,7 @@ test(
 
 test.after(async () => {
   if (databasePool) {
-    await closeDatabaseConnection(databasePool);
+    await databasePool.end();
   }
 });
 

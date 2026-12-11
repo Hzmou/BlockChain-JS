@@ -11,6 +11,8 @@ This project currently provides:
 
 - A PostgreSQL-backed blockchain with persisted blocks and transactions.
 - Wallet generation using secp256k1 cryptography.
+- Browser wallet registration using public wallet information.
+- Multiple browser-session wallets with sender selection.
 - Signed transaction creation and verification.
 - Proof-of-work block mining.
 - An Express HTTP API.
@@ -46,11 +48,14 @@ Web UI
   ├── Display blockchain blocks
   ├── Display pending transactions
   ├── Look up wallet balances
-  └── Integrate browser-compatible transaction signing
+  ├── Create and register browser wallets
+  ├── Select a session wallet as the transaction sender
+  └── Sign transactions in the browser
 
 PostgreSQL
   ├── Persist blocks
   ├── Persist pending and confirmed transactions
+  ├── Persist wallet addresses and public keys only
   └── Seed the genesis block through migrations
 ```
 
@@ -183,14 +188,12 @@ Run the full test suite:
 npm test
 ```
 
-Repository tests use `DATABASE_URL` when it is configured. Use a local
-development database, not production, when running tests.
-
-The persistent mining and API integration tests are opt-in and require a
-separate, disposable PostgreSQL database. Create it, set `TEST_DATABASE_URL`
-locally, and migrate it before running those tests. It must not be the same
-database as `DATABASE_URL`; the persistent API test also requires the test
-database to contain only the genesis block and no pending transactions.
+Repository, persistent mining, and persistent API integration tests are
+opt-in and use only `TEST_DATABASE_URL`. Create a separate, disposable
+PostgreSQL database, set `TEST_DATABASE_URL` locally, and migrate it before
+running those tests. It must not be the same database as `DATABASE_URL`; the
+persistent API test also requires the test database to contain only the
+genesis block and no pending transactions.
 
 To migrate that test database, temporarily set `DATABASE_URL` to its
 connection URL and run `npm run db:migrate`; then restore `DATABASE_URL` to
@@ -202,14 +205,16 @@ node -r dotenv/config --test test/persistent-mining.test.js
 node -r dotenv/config --test test/persistent-api.test.js
 ```
 
-Run these integration files separately and sequentially. The tests clean up
-their own records, but they are intended only for the dedicated test database.
+`npm test` runs test files sequentially so these integration tests do not
+interfere with each other when they share the dedicated test database. The
+tests clean up their own records, but are intended only for that database.
 
 Other useful test and build commands:
 
 ```bash
 node --test test/api.test.js
 node --test test/browser-wallet-compatibility.test.js
+node -r dotenv/config --test test/repository.test.js
 npm run build:client
 ```
 
@@ -247,9 +252,24 @@ GET /api/transactions/pending
 ### Write Endpoints
 
 ```text
+POST /api/wallets
 POST /api/transactions
 POST /api/mining
 ```
+
+Register a browser-created wallet by sending its public address and public
+key:
+
+```json
+{
+  "address": "64-character-derived-address",
+  "publicKey": "SPKI PEM public key"
+}
+```
+
+The API verifies that the address is derived from the public key. PostgreSQL
+stores only the address and public key; the private key is never sent to or
+stored by the server.
 
 Transactions submitted to the API must include:
 
@@ -280,6 +300,25 @@ The compatibility tests verify that:
 - Browser-signed transactions are accepted by the API.
 - Private keys are not returned by the API.
 
+### Wallet Registration and Session Lifecycle
+
+Use **Create Wallet** in the dashboard to generate and register a wallet.
+Registration sends only the wallet's public address and public key to
+`POST /api/wallets`. PostgreSQL keeps those public wallet records; it does not
+store private keys.
+
+Wallets created during the current page session are available in the wallet
+selectors. Choose a sender wallet before submitting a transaction; the active
+wallet address is used as the miner address when mining. The session wallet
+collection and its private keys exist only in browser memory and are not
+restored from PostgreSQL.
+
+Reloading or closing the page loses the session's private keys. The public
+wallet records remain in PostgreSQL, but they cannot be used to sign
+transactions or recover those keys. This branch has no wallet import, export,
+backup, or recovery mechanism. Encrypted recovery is deferred to a future
+security-focused branch; see `Documentation/WALLET_MANAGEMENT_PLAN.md`.
+
 The private key must remain in browser memory and must never be:
 
 - Sent to the server.
@@ -296,10 +335,11 @@ remains an educational prototype and is not production financial software.
 There is no user account system or production wallet custody. Wallet recovery
 and backup are not implemented.
 
-Private keys remain in browser memory. They must never be sent to the server,
-included in URLs, logged, rendered, or stored in PostgreSQL. Browser-created
-wallets and their addresses are not registered in PostgreSQL by the dashboard,
-and are not recovered automatically after a page reload.
+The dashboard registers public wallet addresses and keys in PostgreSQL, but
+private keys remain in browser memory only. They must never be sent to the
+server, included in URLs, logged, rendered, or stored in PostgreSQL. Private
+keys are lost when the page session ends and cannot be recovered from the
+public wallet records.
 
 ## Project Documentation
 
@@ -308,6 +348,7 @@ Additional project plans are available in the `Documentation` directory:
 - `Documentation/BLOCKCHAIN_API_PLAN.md`
 - `Documentation/DATABASE_INTEGRATION_PLAN.md`
 - `Documentation/WEB_UI_PLAN.md`
+- `Documentation/WALLET_MANAGEMENT_PLAN.md`
 - `Documentation/pending-work.md`
 
 These documents describe the implementation plans, completed milestones, and

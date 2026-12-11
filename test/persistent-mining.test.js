@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+require("dotenv").config();
 
 const Blockchain = require("../blockchain/blockchain");
 const Wallet = require("../blockchain/Wallet");
@@ -380,6 +381,18 @@ test("requires all persistence dependencies instead of falling back to memory", 
 });
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+if (testDatabaseUrl && process.env.DATABASE_URL) {
+  const testDatabase = new URL(testDatabaseUrl);
+  const applicationDatabase = new URL(process.env.DATABASE_URL);
+
+  if (
+    testDatabase.host === applicationDatabase.host &&
+    testDatabase.pathname === applicationDatabase.pathname
+  ) {
+    throw new Error("TEST_DATABASE_URL must point to a separate test database.");
+  }
+}
 
 test(
   "persists a mined reward block in PostgreSQL",

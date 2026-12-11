@@ -41,7 +41,7 @@ separate security-focused design and branch.
 
 ## Current State
 
-- `public/browser-wallet.js` generates a browser-compatible secp256k1 wallet
+- `public/browser-wallet.mjs` generates a browser-compatible secp256k1 wallet
   and signs transactions without sending its private key.
 - `public/app.js` keeps one `browserWallet` in memory. Its address is used as
   the transaction sender and miner address; the transaction form asks for a
