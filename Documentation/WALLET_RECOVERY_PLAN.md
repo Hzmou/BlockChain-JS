@@ -84,6 +84,10 @@ browser. The server and PostgreSQL continue to handle public wallet data only.
 5. Record the chosen algorithms, browser requirements, and security
    limitations in this plan before implementing encryption.
 
+See [`WALLET_RECOVERY_SECURITY_DESIGN.md`](./WALLET_RECOVERY_SECURITY_DESIGN.md)
+for the proposed threat model, version 1 backup envelope, and cryptographic
+parameters to verify.
+
 **Phase gate:** the format and cryptographic parameters are explicit, reviewed,
 and testable before code is written.
 
