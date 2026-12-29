@@ -6,10 +6,17 @@ const Blockchain = require("../blockchain/blockchain");
 const Wallet = require("../blockchain/Wallet");
 const BlockchainService = require("../services/blockchainService");
 const { createApp } = require("../server");
-const {
-  createBrowserSignedTransaction,
-} = require("./helpers/browser-wallet");
-
+const { createBrowserSignedTransaction } = require("./helpers/browser-wallet");
+const walletRepository = {
+  async findWalletByaddress() {
+    return null;
+  },
+  async createWallet(...args) {
+    repositoryCalls.push(args);
+    const [address, publicKey] = args;
+    return { address, publicKey };
+  },
+};
 async function withApi(
   callback,
   { fundWallet = false, walletRepository = null } = {},
@@ -59,9 +66,7 @@ test("serves chain, validity, balance, and pending transaction reads", async () 
       balance: 100,
     });
 
-    const pendingResponse = await fetch(
-      `${baseUrl}/api/transactions/pending`,
-    );
+    const pendingResponse = await fetch(`${baseUrl}/api/transactions/pending`);
     assert.deepEqual(await readJson(pendingResponse), {
       pendingTransactions: [],
     });
@@ -69,39 +74,42 @@ test("serves chain, validity, balance, and pending transaction reads", async () 
 });
 
 test("submits a signed transaction and does not return extra private-key data", async () => {
-  await withApi(async ({ baseUrl, wallet }) => {
-    const recipient = new Wallet();
-    const signedTransaction = wallet.createTransaction(recipient.address, 25);
-    const transaction = {
-      fromAddress: signedTransaction.fromAddress,
-      toAddress: signedTransaction.toAddress,
-      amount: signedTransaction.amount,
-      publicKey: signedTransaction.publicKey,
-      signature: signedTransaction.signature,
-    };
+  await withApi(
+    async ({ baseUrl, wallet }) => {
+      const recipient = new Wallet();
+      const signedTransaction = wallet.createTransaction(recipient.address, 25);
+      const transaction = {
+        fromAddress: signedTransaction.fromAddress,
+        toAddress: signedTransaction.toAddress,
+        amount: signedTransaction.amount,
+        publicKey: signedTransaction.publicKey,
+        signature: signedTransaction.signature,
+      };
 
-    const response = await fetch(`${baseUrl}/api/transactions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ...signedTransaction,
-        privateKey: wallet.privateKey,
-      }),
-    });
-    const body = await readJson(response);
+      const response = await fetch(`${baseUrl}/api/transactions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...signedTransaction,
+          privateKey: wallet.privateKey,
+        }),
+      });
+      const body = await readJson(response);
 
-    assert.equal(response.status, 201);
-    assert.equal(body.message, "Transaction submitted successfully.");
-    assert.deepEqual(body.transaction, transaction);
-    assert.equal(Object.hasOwn(body.transaction, "privateKey"), false);
+      assert.equal(response.status, 201);
+      assert.equal(body.message, "Transaction submitted successfully.");
+      assert.deepEqual(body.transaction, transaction);
+      assert.equal(Object.hasOwn(body.transaction, "privateKey"), false);
 
-    const pendingResponse = await fetch(
-      `${baseUrl}/api/transactions/pending`,
-    );
-    assert.deepEqual(await readJson(pendingResponse), {
-      pendingTransactions: [transaction],
-    });
-  }, { fundWallet: true });
+      const pendingResponse = await fetch(
+        `${baseUrl}/api/transactions/pending`,
+      );
+      assert.deepEqual(await readJson(pendingResponse), {
+        pendingTransactions: [transaction],
+      });
+    },
+    { fundWallet: true },
+  );
 });
 
 test("accepts a browser-signed transaction through the API", async () => {
@@ -161,9 +169,7 @@ test("submits a transaction signed by the selected session sender", async () => 
     assert.notEqual(transaction.fromAddress, otherSender.address);
     assert.equal(Wallet.verifyTransaction(body.transaction), true);
 
-    const pendingResponse = await fetch(
-      `${baseUrl}/api/transactions/pending`,
-    );
+    const pendingResponse = await fetch(`${baseUrl}/api/transactions/pending`);
     assert.deepEqual(await readJson(pendingResponse), {
       pendingTransactions: [transaction],
     });
@@ -196,6 +202,9 @@ test("persists a registered public wallet through the wallet repository", async 
   const privateKeyMarker = "private-key-must-never-be-stored";
   const repositoryCalls = [];
   const walletRepository = {
+    async findWalletByAddress() {
+      return null;
+    },
     async createWallet(...args) {
       repositoryCalls.push(args);
       const [address, publicKey] = args;
@@ -217,9 +226,7 @@ test("persists a registered public wallet through the wallet repository", async 
       const body = await readJson(response);
 
       assert.equal(response.status, 201);
-      assert.deepEqual(repositoryCalls, [
-        [wallet.address, wallet.publicKey],
-      ]);
+      assert.deepEqual(repositoryCalls, [[wallet.address, wallet.publicKey]]);
       assert.deepEqual(body.wallet, {
         address: wallet.address,
         publicKey: wallet.publicKey,
@@ -235,6 +242,9 @@ test("rejects malformed or mismatched wallet registration without persisting", a
   const wallet = new Wallet();
   let repositoryCalls = 0;
   const walletRepository = {
+    async findWalletByAddress() {
+      return null;
+    },
     async createWallet() {
       repositoryCalls += 1;
     },
@@ -270,6 +280,9 @@ test("rejects malformed or mismatched wallet registration without persisting", a
 test("returns an internal server error when wallet persistence fails", async () => {
   const wallet = new Wallet();
   const walletRepository = {
+    async findWalletByAddress() {
+      return null;
+    },
     async createWallet() {
       throw new Error("Database unavailable");
     },
@@ -298,6 +311,9 @@ test("returns an internal server error when wallet persistence fails", async () 
 test("returns a conflict when the wallet address is already registered", async () => {
   const wallet = new Wallet();
   const walletRepository = {
+    async findWalletByAddress() {
+      return null;
+    },
     async createWallet() {
       const error = new Error("Wallet address already exists");
       error.cause = { code: "23505" };
@@ -369,7 +385,9 @@ test("rejects malformed JSON with a JSON client error", async () => {
 
 test("rejects invalid address formats and transaction fields", async () => {
   await withApi(async ({ baseUrl, wallet }) => {
-    const balanceResponse = await fetch(`${baseUrl}/api/balances/not-an-address`);
+    const balanceResponse = await fetch(
+      `${baseUrl}/api/balances/not-an-address`,
+    );
     assert.equal(balanceResponse.status, 400);
 
     const recipient = new Wallet();
@@ -451,4 +469,88 @@ test("returns a JSON 404 for an unknown route", async () => {
     assert.equal(response.status, 404);
     assert.deepEqual(await readJson(response), { error: "Not found" });
   });
+});
+
+
+test("registering the same public wallet twice is idempotent", async () => {
+  const wallet = new Wallet();
+  let storedWallet = null;
+  let createCalls = 0;
+
+  const walletRepository = {
+    async findWalletByAddress(address) {
+      return storedWallet?.address === address ? storedWallet : null;
+    },
+    async createWallet(address, publicKey) {
+      createCalls += 1;
+      storedWallet = { address, publicKey };
+      return storedWallet;
+    },
+  };
+
+  await withApi(
+    async ({ baseUrl }) => {
+      for (const [index, expectedStatus] of [201, 200].entries()) {
+        const response = await fetch(`${baseUrl}/api/wallets`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            address: wallet.address,
+            publicKey: wallet.publicKey,
+            ...(index === 1 ? { privateKey: "must-not-be-returned" } : {}),
+          }),
+        });
+        const body = await readJson(response);
+
+        assert.equal(response.status, expectedStatus);
+        assert.deepEqual(body.wallet, {
+          address: wallet.address,
+          publicKey: wallet.publicKey,
+        });
+        assert.equal(JSON.stringify(body).includes("must-not-be-returned"), false);
+        assert.equal(Object.hasOwn(body.wallet, "privateKey"), false);
+      }
+
+      assert.equal(createCalls, 1);
+    },
+    { walletRepository },
+  );
+});
+
+test("rejects an address already associated with a different public key", async () => {
+  const wallet = new Wallet();
+  const walletWithDifferentKey = new Wallet();
+  let createCalls = 0;
+
+  const walletRepository = {
+    async findWalletByAddress() {
+      return {
+        address: wallet.address,
+        publicKey: walletWithDifferentKey.publicKey,
+      };
+    },
+    async createWallet() {
+      createCalls += 1;
+    },
+  };
+
+  await withApi(
+    async ({ baseUrl }) => {
+      const response = await fetch(`${baseUrl}/api/wallets`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          address: wallet.address,
+          publicKey: wallet.publicKey,
+        }),
+      });
+
+      assert.equal(response.status, 409);
+      assert.deepEqual(await readJson(response), {
+        error: "Wallet address is already associated with a different public key.",
+      });
+      assert.equal(createCalls, 0);
+    },
+    { walletRepository },
+  );
 });

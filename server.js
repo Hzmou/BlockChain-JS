@@ -220,16 +220,59 @@ function createApp(service, { walletRepository = null } = {}) {
         throw apiError("Wallet address does not match the public key.", 400);
       }
 
+      const existingWallet =
+        await walletRepository.findWalletByAddress(address);
+
+      if (existingWallet) {
+        if (existingWallet.publicKey !== publicKey) {
+          throw apiError(
+            "Wallet address is already associated with a different public key.",
+            409,
+          );
+        }
+
+        response.status(200).json({
+          message: "Wallet already registered.",
+          wallet: {
+            address: existingWallet.address,
+            publicKey: existingWallet.publicKey,
+          },
+        });
+        return;
+      }
+
       let storedWallet;
 
       try {
         storedWallet = await walletRepository.createWallet(address, publicKey);
       } catch (error) {
-        if (error.cause?.code === "23505") {
+        if (error.cause?.code !== "23505") {
+          throw error;
+        }
+
+        // Recheck after a unique-key race so identical concurrent requests are idempotent.
+        const concurrentlyRegisteredWallet =
+          await walletRepository.findWalletByAddress(address);
+
+        if (!concurrentlyRegisteredWallet) {
           throw apiError("Wallet address is already registered.", 409);
         }
 
-        throw error;
+        if (concurrentlyRegisteredWallet.publicKey !== publicKey) {
+          throw apiError(
+            "Wallet address is already associated with a different public key.",
+            409,
+          );
+        }
+
+        response.status(200).json({
+          message: "Wallet already registered.",
+          wallet: {
+            address: concurrentlyRegisteredWallet.address,
+            publicKey: concurrentlyRegisteredWallet.publicKey,
+          },
+        });
+        return;
       }
 
       response.status(201).json({

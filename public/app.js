@@ -19,6 +19,20 @@ import {
   walletRegistrationPayload,
 } from "./wallet-session.mjs";
 
+import {
+  createBrowserWallet,
+  createSignedTransaction,
+  restoreBrowserWallet,
+} from "./browser-wallet.mjs";
+
+import{
+  createWalletBackup,
+  decryptWalletBackup,
+
+}from "./wallet-backup.mjs";
+
+
+
 // Wallet objects, including private keys, exist only in this page's memory.
 // Private keys are never persisted or sent to the server.
 
@@ -55,6 +69,17 @@ const elements = {
   minerAddress: document.querySelector("#miner-address"),
   miningStatus: document.querySelector("#mining-status"),
   miningSubmitButton: document.querySelector("#mine-button"),
+
+
+  walletBackupForm: document.querySelector("#wallet-backup-form"),
+  backupPassphrase: document.querySelector("#backup-passphrase"),
+  backupPassphraseconfirm: document.querySelector("#backup-passphrase-confirm"),
+  backupExportButton: document.querySelector("#backup-export-button"),
+  walletRestoreForm: document.querySelector("#wallet-restore-form"),
+  walletBackupFile: document.querySelector("#wallet-backup-file"),
+  restorePassphrase: document.querySelector("#restore-passphrase"),
+  walletRestoreButton: document.querySelector("#wallet-restore-button"),
+  walletRecoveryStatus: document.querySelector("#wallet-recovery-status"),
 };
 
 // Wallet addresses are SHA-256 hashes represented as 64 lowercase hex characters.
@@ -326,6 +351,50 @@ async function handleCreateWallet() {
   } finally {
     elements.createWalletButton.disabled = false;
   }
+}
+
+/** 
+  * Encrypt the active session wallet and download it as a JSON backup file. 
+
+  * @param{submitEvent} event the backup form submission event.
+  * @returns {Promise<void>} A promise that resolves when the backup has been processed.
+*/
+
+async function handleWalletBackupSubmit(event) {
+
+    event.preventDefault();
+    let donwloadUrl;
+
+    elements.backupExportButton.disabled = true;
+    elements.walletRecoveryStatus.textContent = "Creating encrypted backup...";
+
+    try{
+      
+      const wallet = walletSession.activeWallet;
+      const passphrase = elements.backupPassphrase.value;
+      const confirmation = elements.backupPassphraseConfirm.value;
+
+      
+
+
+    
+     
+
+    }catch(error){
+      elements.walletRecoveryStatus.textContent =
+        'Backup failed : ${error.message}';
+
+    } finally{
+      if (donwloadUrl) {
+        window.setTimeout(() => URL.revokeObjectURL(donwloadUrl), 1000);
+      }
+
+      elements.backupPassphrase.value = "";
+      elements.backupPassphraseConfirm.value = "";
+      elements.backupExportButton.disabled = false;
+    }
+
+    
 }
 
 elements.createWalletButton.addEventListener("click", handleCreateWallet);
