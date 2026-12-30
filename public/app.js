@@ -12,6 +12,7 @@
 import {
   createBrowserWallet,
   createSignedTransaction,
+  restoreBrowserWallet,
 } from "./browser-wallet.mjs";
 
 import {
@@ -19,19 +20,7 @@ import {
   walletRegistrationPayload,
 } from "./wallet-session.mjs";
 
-import {
-  createBrowserWallet,
-  createSignedTransaction,
-  restoreBrowserWallet,
-} from "./browser-wallet.mjs";
-
-import{
-  createWalletBackup,
-  decryptWalletBackup,
-
-}from "./wallet-backup.mjs";
-
-
+import { createWalletBackup, decryptWalletBackup } from "./wallet-backup.mjs";
 
 // Wallet objects, including private keys, exist only in this page's memory.
 // Private keys are never persisted or sent to the server.
@@ -70,10 +59,9 @@ const elements = {
   miningStatus: document.querySelector("#mining-status"),
   miningSubmitButton: document.querySelector("#mine-button"),
 
-
   walletBackupForm: document.querySelector("#wallet-backup-form"),
   backupPassphrase: document.querySelector("#backup-passphrase"),
-  backupPassphraseconfirm: document.querySelector("#backup-passphrase-confirm"),
+  backupPassphraseConfirm: document.querySelector("#backup-passphrase-confirm"),
   backupExportButton: document.querySelector("#backup-export-button"),
   walletRestoreForm: document.querySelector("#wallet-restore-form"),
   walletBackupFile: document.querySelector("#wallet-backup-file"),
@@ -361,41 +349,53 @@ async function handleCreateWallet() {
 */
 
 async function handleWalletBackupSubmit(event) {
+  event.preventDefault();
+  let downloadUrl;
 
-    event.preventDefault();
-    let donwloadUrl;
+  elements.backupExportButton.disabled = true;
+  elements.walletRecoveryStatus.textContent = "Creating encrypted backup...";
 
-    elements.backupExportButton.disabled = true;
-    elements.walletRecoveryStatus.textContent = "Creating encrypted backup...";
+  try {
+    const wallet = walletSession.activeWallet;
+    const passphrase = elements.backupPassphrase.value;
+    const confirmation = elements.backupPassphraseConfirm.value;
 
-    try{
-      
-      const wallet = walletSession.activeWallet;
-      const passphrase = elements.backupPassphrase.value;
-      const confirmation = elements.backupPassphraseConfirm.value;
-
-      
-
-
-    
-     
-
-    }catch(error){
-      elements.walletRecoveryStatus.textContent =
-        'Backup failed : ${error.message}';
-
-    } finally{
-      if (donwloadUrl) {
-        window.setTimeout(() => URL.revokeObjectURL(donwloadUrl), 1000);
-      }
-
-      elements.backupPassphrase.value = "";
-      elements.backupPassphraseConfirm.value = "";
-      elements.backupExportButton.disabled = false;
+    if (!wallet || walletSession.get(wallet.address) !== wallet) {
+      throw new Error("Select a wallet in this browser session first.");
+    }
+    if (passphrase !== confirmation) {
+      throw new Error("Passphrases do not match.");
     }
 
-    
+    const backupJson = await createWalletBackup(wallet, passphrase);
+    const backupBlob = new Blob([backupJson], { type: "application/json" });
+
+    downloadUrl = URL.createObjectURL(backupBlob);
+
+    const downloadLink = document.createElement("a");
+    downloadLink.href = downloadUrl;
+    downloadLink.download = `wallet-backup-${wallet.address.slice(0, 8)}.json`;
+    document.body.append(downloadLink);
+    downloadLink.click();
+    downloadLink.remove();
+
+    elements.walletRecoveryStatus.textContent =
+      "Encrypted backup downloaded. Store it and its passphrase safely.";
+  } catch (error) {
+    elements.walletRecoveryStatus.textContent =
+      `Backup failed: ${error.message}`;
+  } finally {
+    if (downloadUrl) {
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+    }
+
+    elements.backupPassphrase.value = "";
+    elements.backupPassphraseConfirm.value = "";
+    elements.backupExportButton.disabled = false;
+  }
 }
+
+elements.walletBackupForm.addEventListener("submit", handleWalletBackupSubmit);
 
 elements.createWalletButton.addEventListener("click", handleCreateWallet);
 
