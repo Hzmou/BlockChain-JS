@@ -60,9 +60,11 @@ function showMenu() {
   );
 }
 
-// function to handle the user's choice from the menu.
-// and call functions based on the user's choice.
-
+/**
+ * Dispatch the menu action selected by the user.
+ *
+ * @param {string} choice - The menu option entered by the user.
+ */
 function handleChoice(choice) {
   switch (choice) {
     case "1":
