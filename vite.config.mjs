@@ -5,6 +5,7 @@ import { defineConfig } from "vite";
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  publicDir: false,
   build: {
     emptyOutDir: true,
     outDir: path.resolve(projectRoot, "public/build"),

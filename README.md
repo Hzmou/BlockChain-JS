@@ -50,6 +50,7 @@ Web UI
   ├── Look up wallet balances
   ├── Create and register browser wallets
   ├── Select a session wallet as the transaction sender
+  ├── Export and import encrypted wallet backups
   └── Sign transactions in the browser
 
 PostgreSQL
@@ -313,13 +314,38 @@ wallet address is used as the miner address when mining. The session wallet
 collection and its private keys exist only in browser memory and are not
 restored from PostgreSQL.
 
-Reloading or closing the page loses the session's private keys. The public
-wallet records remain in PostgreSQL, but they cannot be used to sign
-transactions or recover those keys. This branch has no wallet import, export,
-backup, or recovery mechanism. Encrypted recovery is deferred to a future
-security-focused branch; see `Documentation/WALLET_MANAGEMENT_PLAN.md`.
+Session wallets and their private keys are held only in browser memory.
+Reloading or closing the page clears that session. To use a wallet in a later
+session, restore it from an encrypted backup file; the public wallet records
+in PostgreSQL alone cannot sign transactions or recover private keys.
 
-The private key must remain in browser memory and must never be:
+### Export and restore an encrypted wallet backup
+
+1. Select the wallet you want to back up in the dashboard.
+2. In **Wallet Backup and Recovery**, enter a strong passphrase and confirm
+   it. Passphrases must be at least 16 characters.
+3. Choose **Download encrypted backup** and store the downloaded JSON file
+   somewhere safe.
+4. After a reload or in a later session, choose that file under **Restore from
+   backup**, enter its passphrase, and select **Restore wallet**. After the
+   file is validated and decrypted, the browser verifies the restored public
+   identity and registers only its public address and key with the API.
+5. Select the restored wallet as the sender to sign transactions.
+
+The private key is encrypted in the backup file and is decrypted in the
+browser during restore. The private key and passphrase are not sent to the
+server or stored in PostgreSQL. Passphrase fields are cleared after an
+operation, and temporary key byte arrays are cleared on a best-effort basis;
+JavaScript cannot guarantee erasure of every in-memory copy.
+
+Keep the backup file and passphrase private and stored separately. Anyone with
+both can use the wallet. Losing the passphrase makes the backup unusable, and
+there is no server-side password reset or recovery path. The backup does not
+protect a wallet while it is unlocked in a compromised browser or device.
+Wallet backup operations require Web Crypto in a secure browser context
+(HTTPS, or localhost for development).
+
+Plaintext private keys must remain in browser memory and must never be:
 
 - Sent to the server.
 - Included in a URL.
@@ -333,13 +359,15 @@ The private key must remain in browser memory and must never be:
 The blockchain and transaction records are persisted in PostgreSQL, but this
 remains an educational prototype and is not production financial software.
 There is no user account system or production wallet custody. Wallet recovery
-and backup are not implemented.
+is a user-managed encrypted file workflow, not a server-side recovery service.
 
 The dashboard registers public wallet addresses and keys in PostgreSQL, but
-private keys remain in browser memory only. They must never be sent to the
-server, included in URLs, logged, rendered, or stored in PostgreSQL. Private
-keys are lost when the page session ends and cannot be recovered from the
-public wallet records.
+plaintext private keys remain in browser memory only. They must never be sent
+to the server, included in URLs, logged, rendered, or stored in PostgreSQL.
+Private keys are lost from the active session when the page ends and cannot be
+recovered from public wallet records. An encrypted backup file and its
+passphrase are required to restore the wallet in a later session; losing either
+prevents recovery.
 
 ## Project Documentation
 
@@ -349,6 +377,8 @@ Additional project plans are available in the `Documentation` directory:
 - `Documentation/DATABASE_INTEGRATION_PLAN.md`
 - `Documentation/WEB_UI_PLAN.md`
 - `Documentation/WALLET_MANAGEMENT_PLAN.md`
+- `Documentation/WALLET_RECOVERY_PLAN.md`
+- `Documentation/WALLET_RECOVERY_SECURITY_DESIGN.md`
 - `Documentation/pending-work.md`
 
 These documents describe the implementation plans, completed milestones, and

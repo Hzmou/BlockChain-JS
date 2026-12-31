@@ -75,6 +75,49 @@ export function createBrowserWallet() {
 }
 
 /**
+ * Restore a wallet from private-key bytes and verify its expected address.
+ *
+ * The returned private key is a copy owned by the restored wallet.
+ *
+ * @param {Uint8Array} privateKeyBytes - The 32-byte secp256k1 private key.
+ * @param {string} expectedAddress - Address recorded in the backup.
+ * @returns {{privateKey: Uint8Array, publicKey: string, address: string}}
+ */
+
+export function restoreBrowserWallet(privateKeyBytes, expectedAddress) {
+  if (
+    !(privateKeyBytes instanceof Uint8Array) ||
+    privateKeyBytes.length !== 32 ||
+    typeof expectedAddress !== "string" ||
+    !/^[0-9a-f]{64}$/.test(expectedAddress)
+  ) {
+    throw new Error("Invalid wallet key or address.");
+  }
+
+  const privateKey = new Uint8Array(privateKeyBytes);
+  let publicKeyBytes;
+
+  try {
+    publicKeyBytes = secp256k1.getPublicKey(privateKey, false);
+  } catch {
+    privateKey.fill(0);
+    throw new Error("Invalid  secp256k1 private key.");
+  }
+
+  const publicKey = toPublicKeyPem(publicKeyBytes);
+  const address = Array.from(sha256(new TextEncoder().encode(publicKey)))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+
+  if (address !== expectedAddress) {
+    privateKey.fill(0);
+    throw new Error("Wallet address does not match the expected address.");
+  }
+
+  return { privateKey, publicKey, address };
+}
+
+/**
  * Create a signed transaction without exposing the private key.
  *
  * @param {{privateKey: Uint8Array, publicKey: string, address: string}} wallet

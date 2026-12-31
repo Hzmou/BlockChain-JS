@@ -12,12 +12,15 @@
 import {
   createBrowserWallet,
   createSignedTransaction,
+  restoreBrowserWallet,
 } from "./browser-wallet.mjs";
 
 import {
   createWalletSession,
   walletRegistrationPayload,
 } from "./wallet-session.mjs";
+
+import { createWalletBackup, decryptWalletBackup } from "./wallet-backup.mjs";
 
 // Wallet objects, including private keys, exist only in this page's memory.
 // Private keys are never persisted or sent to the server.
@@ -55,6 +58,16 @@ const elements = {
   minerAddress: document.querySelector("#miner-address"),
   miningStatus: document.querySelector("#mining-status"),
   miningSubmitButton: document.querySelector("#mine-button"),
+
+  walletBackupForm: document.querySelector("#wallet-backup-form"),
+  backupPassphrase: document.querySelector("#backup-passphrase"),
+  backupPassphraseConfirm: document.querySelector("#backup-passphrase-confirm"),
+  backupExportButton: document.querySelector("#backup-export-button"),
+  walletRestoreForm: document.querySelector("#wallet-restore-form"),
+  walletBackupFile: document.querySelector("#wallet-backup-file"),
+  restorePassphrase: document.querySelector("#restore-passphrase"),
+  walletRestoreButton: document.querySelector("#wallet-restore-button"),
+  walletRecoveryStatus: document.querySelector("#wallet-recovery-status"),
 };
 
 // Wallet addresses are SHA-256 hashes represented as 64 lowercase hex characters.
@@ -257,6 +270,7 @@ elements.refreshButton.addEventListener("click", refreshData);
  * Look up a wallet balance when the balance form is submitted.
  *
  * @param {SubmitEvent} event - The form submission event.
+ * @returns {Promise<void>} Resolves after the balance lookup completes.
  */
 async function handleBalanceSubmit(event) {
   event.preventDefault();
@@ -296,6 +310,8 @@ elements.balanceForm.addEventListener("submit", handleBalanceSubmit);
 
 /**
  * Create a browser wallet and add it to the session only after API registration.
+ *
+ * @returns {Promise<void>} Resolves after registration or displays an error.
  */
 async function handleCreateWallet() {
   let candidateWallet = null;
@@ -328,7 +344,139 @@ async function handleCreateWallet() {
   }
 }
 
+/**
+ * Encrypt the active session wallet and download it as a JSON backup file.
+ *
+ * @param {SubmitEvent} event - The backup form submission event.
+ * @returns {Promise<void>} Resolves after the backup is processed.
+ */
+async function handleWalletBackupSubmit(event) {
+  event.preventDefault();
+  let downloadUrl;
+
+  elements.backupExportButton.disabled = true;
+  elements.walletRecoveryStatus.textContent = "Creating encrypted backup...";
+
+  try {
+    const wallet = walletSession.activeWallet;
+    const passphrase = elements.backupPassphrase.value;
+    const confirmation = elements.backupPassphraseConfirm.value;
+
+    if (!wallet || walletSession.get(wallet.address) !== wallet) {
+      throw new Error("Select a wallet in this browser session first.");
+    }
+    if (passphrase !== confirmation) {
+      throw new Error("Passphrases do not match.");
+    }
+
+    const backupJson = await createWalletBackup(wallet, passphrase);
+    const backupBlob = new Blob([backupJson], { type: "application/json" });
+
+    downloadUrl = URL.createObjectURL(backupBlob);
+
+    const downloadLink = document.createElement("a");
+    downloadLink.href = downloadUrl;
+    downloadLink.download = `wallet-backup-${wallet.address.slice(0, 8)}.json`;
+    document.body.append(downloadLink);
+    downloadLink.click();
+    downloadLink.remove();
+
+    elements.walletRecoveryStatus.textContent =
+      "Encrypted backup downloaded. Store it and its passphrase safely.";
+  } catch (error) {
+    elements.walletRecoveryStatus.textContent =
+      `Backup failed: ${error.message}`;
+  } finally {
+    if (downloadUrl) {
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+    }
+
+    elements.backupPassphrase.value = "";
+    elements.backupPassphraseConfirm.value = "";
+    elements.backupExportButton.disabled = false;
+  }
+}
+
+elements.walletBackupForm.addEventListener("submit", handleWalletBackupSubmit);
+
 elements.createWalletButton.addEventListener("click", handleCreateWallet);
+
+/**
+ * Restore a wallet from an encrypted backup and register its public details.
+ *
+ * @param {SubmitEvent} event - The restore form submission event.
+ * @returns {Promise<void>} Resolves after restoration or displays an error.
+ */
+async function handleWalletRestoreSubmit(event) {
+  event.preventDefault();
+
+  const file = elements.walletBackupFile.files?.[0];
+  let decrypted = null;
+  let restoredWallet = null;
+
+  elements.walletRestoreButton.disabled = true;
+  elements.walletRecoveryStatus.textContent = "Restoring wallet...";
+
+  try {
+    if (!file) {
+      throw new Error("Choose a wallet backup file.");
+    }
+
+    // Match the 16 KiB limit enforced by wallet-backup.mjs before reading.
+    if (file.size > 16 * 1024) {
+      throw new Error("Wallet backup file is too large.");
+    }
+
+    decrypted = await decryptWalletBackup(
+      await file.text(),
+      elements.restorePassphrase.value,
+    );
+
+    // Derives the public key from the private key and checks the backup address.
+    restoredWallet = restoreBrowserWallet(
+      decrypted.privateKey,
+      decrypted.address,
+    );
+
+    // This payload contains only the address and public key.
+    await requestJson("/api/wallets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(walletRegistrationPayload(restoredWallet)),
+    });
+
+    const address = restoredWallet.address;
+    const existingWallet = walletSession.get(address);
+
+    if (existingWallet) {
+      // Avoid replacing a wallet already in this session or retaining an extra key copy.
+      restoredWallet.privateKey.fill(0);
+    } else {
+      walletSession.add(restoredWallet);
+    }
+    restoredWallet = null; // Ownership is in the session, or its key was cleared.
+
+    selectActiveWallet(address);
+    elements.walletRecoveryStatus.textContent =
+      "Wallet restored and registered successfully.";
+    elements.walletStatus.textContent = "Restored wallet selected.";
+  } catch (error) {
+    elements.walletRecoveryStatus.textContent =
+      `Wallet restore failed: ${error.message}`;
+  } finally {
+    decrypted?.privateKey.fill(0);
+    restoredWallet?.privateKey.fill(0);
+    elements.restorePassphrase.value = "";
+    elements.walletBackupFile.value = "";
+    elements.walletRestoreButton.disabled = false;
+  }
+}
+
+elements.walletRestoreForm.addEventListener(
+  "submit",
+  handleWalletRestoreSubmit,
+);
+
 
 elements.activeWalletSelect.addEventListener("change", () => {
   selectActiveWallet(elements.activeWalletSelect.value);
@@ -358,11 +506,10 @@ async function submitTransaction(transaction) {
 
 /**
  * Handle the submission of a transaction form.
- * @param {Event} event - The form submission event.
- * @returns {Promise<void>} A promise that resolves when the
- * transaction has been processed.
+ *
+ * @param {SubmitEvent} event - The transaction form submission event.
+ * @returns {Promise<void>} Resolves after the transaction is processed.
  */
-
 async function handleTransactionSubmit(event) {
   event.preventDefault();
 
@@ -433,7 +580,6 @@ elements.transactionForm.addEventListener("submit", handleTransactionSubmit);
  * @param {string} minerAddress - The address receiving the mining reward.
  * @returns {Promise<Object>} The API response.
  */
-
 async function mineBlock(minerAddress) {
   return requestJson("/api/mining", {
     method: "POST",
@@ -450,7 +596,6 @@ async function mineBlock(minerAddress) {
  * @param {SubmitEvent} event - The mining form submission event.
  * @returns {Promise<void>} Resolves after mining and dashboard refresh finish.
  */
-
 async function handleMiningSubmit(event) {
   event.preventDefault();
 

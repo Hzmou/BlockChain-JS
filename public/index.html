@@ -49,6 +49,63 @@
           <output id="created-wallet-address">Not available</output>
         </p>
       </section>
+
+      <section class="panel" aria-labelledby="wallet-recovery-heading">
+        <h2 id="wallet-recovery-heading">Wallet Backup and Recovery</h2>
+
+        <form id="wallet-backup-form">
+          <h3>Export encrypted backup</h3>
+
+          <label for="backup-passphrase">Backup passphrase</label>
+          <input
+            id="backup-passphrase"
+            type="password"
+            autocomplete="off"
+            required
+          />
+
+          <label for="backup-passphrase-confirm">Confirm passphrase</label>
+          <input
+            id="backup-passphrase-confirm"
+            type="password"
+            autocomplete="off"
+            required
+          />
+
+          <button id="backup-export-button" type="submit">
+            Download encrypted backup
+          </button>
+        </form>
+
+        <form id="wallet-restore-form">
+          <h3>Restore from backup</h3>
+
+          <label for="wallet-backup-file">Backup file</label>
+          <input
+            id="wallet-backup-file"
+            type="file"
+            accept=".json,application/json"
+            required
+          />
+
+          <label for="restore-passphrase">Backup passphrase</label>
+          <input
+            id="restore-passphrase"
+            type="password"
+            autocomplete="off"
+            required
+          />
+
+          <button id="wallet-restore-button" type="submit">
+            Restore wallet
+          </button>
+        </form>
+
+        <p id="wallet-recovery-status" role="status" aria-live="polite">
+          Wallet backups are encrypted in your browser. Keep the file and
+          passphrase safe; losing either prevents recovery.
+        </p>
+      </section>
       <section class="panel" aria-labelledby="balance-heading">
         <h2 id="balance-heading">Wallet Balance</h2>
 

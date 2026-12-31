@@ -59,3 +59,32 @@ test("signs a transaction with the selected session wallet", async () => {
   assert.equal(transaction.fromAddress, sender.address);
   assert.equal(ServerWallet.verifyTransaction(transaction), true);
 });
+
+test("restored wallet can be selected and sign a transaction", async () => {
+  const [{ createWalletSession }, browserWallet] = await modules;
+  const session = createWalletSession();
+  const original = browserWallet.createBrowserWallet();
+  const restored = browserWallet.restoreBrowserWallet(
+    original.privateKey,
+    original.address,
+  );
+  const recipient = browserWallet.createBrowserWallet();
+
+  try {
+    session.add(restored);
+    assert.equal(session.select(restored.address), true);
+
+    const transaction = browserWallet.createSignedTransaction(
+      session.activeWallet,
+      recipient.address,
+      1,
+    );
+
+    assert.equal(transaction.fromAddress, original.address);
+    assert.equal(ServerWallet.verifyTransaction(transaction), true);
+  } finally {
+    original.privateKey.fill(0);
+    restored.privateKey.fill(0);
+    recipient.privateKey.fill(0);
+  }
+});
