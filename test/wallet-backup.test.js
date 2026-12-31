@@ -1,5 +1,6 @@
 const { after, before, test } = require("node:test");
 const assert = require("node:assert/strict");
+const ServerWallet = require("../blockchain/Wallet");
 
 let browserWalletModule;
 let backupModule;
@@ -141,5 +142,75 @@ test("rejects decrypted key bytes when the expected address differs", async () =
     );
   } finally {
     decrypted.privateKey.fill(0);
+  }
+});
+
+
+test("rejects modified ciphertext", async () => {
+  const tamperedBackup = JSON.parse(serializedBackup);
+  const replacement = tamperedBackup.ciphertext[0] === "A" ? "B" : "A";
+  tamperedBackup.ciphertext =
+    replacement + tamperedBackup.ciphertext.slice(1);
+
+  await assert.rejects(
+    backupModule.decryptWalletBackup(
+      JSON.stringify(tamperedBackup),
+      passphrase,
+    ),
+    /could not be decrypted/i,
+  );
+});
+
+test("rejects an unsupported format version", () => {
+  const unsupportedBackup = JSON.parse(serializedBackup);
+  unsupportedBackup.version = 2;
+
+  assert.throws(
+    () => backupModule.validateWalletBackup(unsupportedBackup),
+    /unsupported or malformed/i,
+  );
+});
+
+test("rejects invalid JSON", async () => {
+  await assert.rejects(
+    backupModule.decryptWalletBackup("{not-json", passphrase),
+    /not valid JSON/i,
+  );
+});
+
+
+test("restored backup wallet can be selected and sign a transaction", async () => {
+  const decrypted = await backupModule.decryptWalletBackup(
+    serializedBackup,
+    passphrase,
+  );
+  const recipient = browserWalletModule.createBrowserWallet();
+  let restoredWallet;
+
+  try {
+    restoredWallet = browserWalletModule.restoreBrowserWallet(
+      decrypted.privateKey,
+      decrypted.address,
+    );
+
+    const { createWalletSession } = await import(
+      "../public/wallet-session.mjs"
+    );
+    const session = createWalletSession();
+
+    session.add(restoredWallet);
+    assert.equal(session.select(restoredWallet.address), true);
+
+    const transaction = browserWalletModule.createSignedTransaction(
+      session.activeWallet,
+      recipient.address,
+      1,
+    );
+
+    assert.equal(ServerWallet.verifyTransaction(transaction), true);
+  } finally {
+    decrypted.privateKey.fill(0);
+    restoredWallet?.privateKey.fill(0);
+    recipient.privateKey.fill(0);
   }
 });
