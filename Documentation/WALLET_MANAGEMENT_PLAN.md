@@ -15,9 +15,10 @@ Add multi-wallet management to the browser dashboard and let users select the
 sender wallet for a transaction. Persist public wallet information in
 PostgreSQL while keeping private keys in the browser.
 
-This branch builds on the database-backed API and repository layer. It does not
-implement user accounts or encrypted private-key backup; those require a
-separate security-focused design and branch.
+This plan builds on the database-backed API and repository layer. It does not
+implement user accounts or server-side wallet custody. The separate
+security-focused encrypted backup and recovery workflow is documented in
+[`WALLET_RECOVERY_PLAN.md`](./WALLET_RECOVERY_PLAN.md).
 
 ## Agreed Security and Storage Boundaries
 
@@ -29,12 +30,15 @@ separate security-focused design and branch.
 - PostgreSQL stores public wallet information only. Keep the existing public
   address field and add the public key to the wallet record; do not add a
   private-key column.
-- For this branch, private keys remain in browser memory for the active page
-  session. Do not add plaintext `localStorage` or IndexedDB persistence.
+- Private keys remain in browser memory for the active page session. Do not
+  add plaintext `localStorage` or IndexedDB persistence. Users can preserve
+  access across sessions only by exporting and safely storing an encrypted
+  backup file.
 - Wallets registered in PostgreSQL do not provide signing or recovery by
-  themselves. After a reload, the user must create or import a wallet whose
-  private key is available in the browser. Import/export and encrypted
-  recovery belong to the later security branch.
+  themselves. After a reload, the user must create a new wallet or restore one
+  from an encrypted backup using its passphrase. See
+  [`WALLET_RECOVERY_PLAN.md`](./WALLET_RECOVERY_PLAN.md) for the recovery
+  workflow and limitations.
 - The wallet selector must only offer wallets available in the current
   browser session. Do not treat an arbitrary typed address as proof that the
   user can authorize transactions from it.
@@ -42,15 +46,18 @@ separate security-focused design and branch.
 ## Current State
 
 - `public/browser-wallet.mjs` generates a browser-compatible secp256k1 wallet
-  and signs transactions without sending its private key.
-- `public/app.js` keeps one `browserWallet` in memory. Its address is used as
-  the transaction sender and miner address; the transaction form asks for a
-  recipient only.
-- `wallets` in PostgreSQL currently stores unique public addresses. The
-  `WalletRepository` can create, find, and list public wallet records.
-- There is no wallet API route and no public key column in the wallet table.
-- The transaction API verifies that the address corresponds to the supplied
-  public key and signature.
+  and signs transactions without sending its private key. It can also restore
+  a wallet from decrypted key bytes after verifying its public address.
+- `public/app.js` keeps multiple wallets in the current page session, supports
+  sender selection, and handles encrypted backup export and restore.
+- `public/wallet-backup.mjs` validates versioned backup files and encrypts or
+  decrypts private-key bytes in the browser using Web Crypto and scrypt.
+- `wallets` in PostgreSQL stores public addresses and public keys only.
+  `POST /api/wallets` validates their correspondence and accepts repeated
+  registration of the same public wallet.
+- Restored wallets are added to the browser session only after public
+  registration succeeds. Reloading still clears session keys; users need the
+  backup file and passphrase to restore them.
 
 ## Scope
 
@@ -61,6 +68,8 @@ separate security-focused design and branch.
   creation.
 - Manage multiple wallets in the browser session and select the active sender.
 - Sign transactions using the selected sender wallet.
+- Export and restore wallets using the separate browser-only encrypted backup
+  workflow.
 - Keep recipient entry, transaction submission, mining, balance lookup, and
   pending-list refresh working with the selected wallet.
 - Add repository, API, browser, and PostgreSQL integration tests.
@@ -71,7 +80,8 @@ separate security-focused design and branch.
 - User accounts, login, wallet ownership, or per-user authorization.
 - Sending, storing, logging, or rendering private keys on the server.
 - Plaintext private-key persistence in browser storage.
-- Encrypted browser vaults, recovery phrases, backup/export, or import.
+- Encrypted browser vaults, recovery phrases, or automatic browser-storage
+  persistence.
 - A server-side wallet-custody service.
 - A production security audit or production financial guarantees.
 
@@ -190,11 +200,12 @@ locally; PostgreSQL is the public-record registry.
 
 ### Phase 6: Documentation and handoff
 
-1. Update `README.md` with wallet registration, sender selection, and the
-   browser-session lifecycle.
+1. Update `README.md` with wallet registration, sender selection, encrypted
+   backup export/import instructions, the file/passphrase lifecycle, and
+   recovery limitations.
 2. Explain that PostgreSQL stores public wallet information only.
-3. Explain that private keys are not recoverable after reload in this branch
-   and point to the future encrypted-recovery work.
+3. Explain that private keys are not recoverable from the public database
+   after reload and point to the encrypted-recovery workflow.
 4. Review the final diff for secrets, unrelated changes, and accidental
    private-key persistence.
 
@@ -223,8 +234,8 @@ locally; PostgreSQL is the public-record registry.
   Until accounts are designed, a registered public key does not prove a
   particular browser user owns the corresponding private key.
 - **Session loss:** Browser-memory keys disappear when the page is reloaded or
-  closed. This is intentional for this branch; encrypted persistence and
-  recovery must be designed separately.
+  closed. A wallet can be restored only from its encrypted backup and
+  passphrase; there is no server-side recovery path.
 - **Registration failure:** The UI must not imply a wallet is registered if
   the API write failed. The private key remains local regardless of the
   registration result.
