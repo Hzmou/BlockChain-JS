@@ -227,6 +227,9 @@ function renderChain(chain) {
  */
 async function refreshData() {
   elements.apiStatus.textContent = "Loading...";
+  elements.apiStatus.dataset.state = "loading";
+  elements.chainValidity.textContent = "Checking...";
+  elements.chainValidity.dataset.state = "loading";
 
   try {
     const address = elements.walletAddress.value.trim();
@@ -247,9 +250,10 @@ async function refreshData() {
       ]);
 
     elements.apiStatus.textContent = "Online";
-    elements.chainValidity.textContent = validityBody.valid
-      ? "Valid"
-      : "Invalid";
+    elements.apiStatus.dataset.state = "online";
+
+    elements.chainValidity.textContent = validityBody.valid ? "Valid" : "Invalid";
+    elements.chainValidity.dataset.state = validityBody.valid ? "valid" : "invalid";
 
     renderChain(chainBody.chain);
     renderPendingTransactions(pendingBody.pendingTransactions);
@@ -259,6 +263,9 @@ async function refreshData() {
     }
   } catch (error) {
     elements.apiStatus.textContent = "Unavailable";
+    elements.apiStatus.dataset.state = "unavailable";
+    elements.chainValidity.textContent = "Unknown";
+    elements.chainValidity.dataset.state = "unknown";
     showStatus(error.message, "error");
   }
 }
